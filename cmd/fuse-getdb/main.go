@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/fmj/fuse/internal/database"
-	"github.com/fmj/fuse/internal/getdb"
+	"github.com/famiji/fuse/internal/database"
+	"github.com/famiji/fuse/internal/getdb"
 )
 
 func main() {
@@ -16,12 +16,14 @@ func main() {
 		debug  bool
 		outdir string
 		db     string
+		url    string
 		force  bool
 	)
 
 	flag.BoolVar(&debug, "debug", false, "Verbose debug output")
 	flag.StringVar(&outdir, "dbdir", defaultDataDir(), "Parent folder")
 	flag.StringVar(&db, "db", "", "Database to download")
+	flag.StringVar(&url, "url", "", "URL of a custom FASTA file to download as the database")
 	flag.BoolVar(&force, "force", false, "Force download even if exists")
 	flag.Usage = printUsage
 	flag.Parse()
@@ -30,8 +32,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "ERROR: Please choose a --db from: %s\n", getdb.AvailableDatabases())
 		os.Exit(1)
 	}
-
-	if !getdb.IsKnownDB(db) {
+	if url == "" && !getdb.IsKnownDB(db) {
 		fmt.Fprintf(os.Stderr, "ERROR: Unknown --db '%s', choose from: %s\n", db, getdb.AvailableDatabases())
 		os.Exit(1)
 	}
@@ -49,15 +50,22 @@ func main() {
 
 	fmt.Fprintf(os.Stderr, "Setting up '%s' in '%s'\n", db, dir)
 
-	if err := getdb.DownloadDB(db, dir, force); err != nil {
+	var dbtype string
+	var err error
+	if url != "" {
+		dbtype, err = getdb.DownloadCustom(db, dir, url, force)
+	} else {
+		dbtype, err = getdb.DownloadDB(db, dir, force)
+	}
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 		os.Exit(1)
 	}
 
 	// Format BLAST database
 	seqPath := filepath.Join(dir, "sequences")
-	fmt.Fprintf(os.Stderr, "Formatting BLASTN database: %s\n", seqPath)
-	if err := database.MakeBlastDatabase(seqPath, db); err != nil {
+	fmt.Fprintf(os.Stderr, "Formatting BLAST (%s) database: %s\n", dbtype, seqPath)
+	if err := database.MakeBlastDatabaseWith(seqPath, db, database.DBOptions{DBType: dbtype, Quiet: false}); err != nil {
 		fmt.Fprintf(os.Stderr, "ERROR: %v\n", err)
 		os.Exit(1)
 	}
@@ -78,7 +86,7 @@ func defaultDataDir() string {
 
 func printUsage() {
 	fmt.Fprintf(os.Stderr, "SYNOPSIS\n  Download databases for fuse to use\n")
-	fmt.Fprintf(os.Stderr, "USAGE\n  fuse-getdb [options] --db DATABASE\n")
+	fmt.Fprintf(os.Stderr, "USAGE\n  fuse-getdb [options] --db DATABASE\n  fuse-getdb [options] --db NAME --url URL\n")
 	fmt.Fprintf(os.Stderr, "OPTIONS\n")
 	flag.CommandLine.SetOutput(os.Stderr)
 	flag.PrintDefaults()

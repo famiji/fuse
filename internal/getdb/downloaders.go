@@ -6,14 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
-// DownloadResFinder downloads the ResFinder database.
-func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
-	name := "resfinder_db"
-	url := "https://bitbucket.org/genomicepidemiology/" + name + ".git"
-
+// cloneRepo clones a git repository into dir/name unless it already exists.
+func cloneRepo(dir, name, url string, force bool) (string, error) {
 	repoDir := filepath.Join(dir, name)
 	if _, err := os.Stat(repoDir); err == nil && !force {
 		fmt.Fprintf(os.Stderr, "Won't overwrite existing %s (use --force)\n", name)
@@ -21,8 +19,28 @@ func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
 		os.RemoveAll(repoDir)
 		fmt.Fprintf(os.Stderr, "Cloning %s to %s\n", url, name)
 		if err := gitClone(url, repoDir); err != nil {
-			return nil, fmt.Errorf("git clone failed: %w", err)
+			return "", fmt.Errorf("git clone failed: %w", err)
 		}
+	}
+	return repoDir, nil
+}
+
+// globSorted returns filepath.Glob results in sorted order.
+func globSorted(pattern string) []string {
+	matches, _ := filepath.Glob(pattern)
+	slices.Sort(matches)
+	return matches
+}
+
+func trimSpaces(s string) string { return strings.TrimSpace(s) }
+
+// DownloadResFinder downloads the ResFinder database.
+func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
+	name := "resfinder_db"
+	url := "https://bitbucket.org/genomicepidemiology/" + name + ".git"
+	repoDir, err := cloneRepo(dir, name, url, force)
+	if err != nil {
+		return nil, err
 	}
 
 	// Parse phenotypes.txt
@@ -36,6 +54,7 @@ func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
 		ABX []string
 	}
 	annoMap := make(map[string]*anno)
+	geneRe := regexp.MustCompile(`^(.*?)_\w+$`)
 	for _, line := range strings.Split(string(metaData), "\n") {
 		if strings.HasPrefix(line, "#") || line == "" {
 			continue
@@ -44,7 +63,6 @@ func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
 		if len(cols) < 3 {
 			continue
 		}
-		geneRe := regexp.MustCompile(`^(.*?)_\w+$`)
 		m := geneRe.FindStringSubmatch(cols[0])
 		if m == nil {
 			continue
@@ -54,7 +72,7 @@ func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
 			annoMap[gene] = &anno{}
 		}
 		for _, abx := range strings.Split(cols[2], ",") {
-			abx = strings.TrimSpace(abx)
+			abx = trimSpaces(abx)
 			lower := strings.ToLower(abx)
 			if strings.Contains(lower, "unknown") || strings.Contains(lower, "notes") || strings.Contains(lower, "none") {
 				continue
@@ -65,11 +83,9 @@ func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
 	fmt.Fprintf(os.Stderr, "get_resfinder: %s %d genes\n", metaFile, len(annoMap))
 
 	// Read all .fsa files
-	pattern := filepath.Join(repoDir, "*.fsa")
-	matches, _ := filepath.Glob(pattern)
 	var seqs []SeqRecord
-	for _, fastaFile := range matches {
-		// Fix broken fasta files
+	for _, fastaFile := range globSorted(filepath.Join(repoDir, "*.fsa")) {
+		// Repair broken fasta files where a header follows sequence data inline
 		runCommand("sed", "-i.bak", `s/\([A-Z]\)>/\1\n>/gi`, fastaFile)
 
 		recs, err := loadFasta(fastaFile)
@@ -80,13 +96,14 @@ func DownloadResFinder(dir string, force bool) ([]SeqRecord, error) {
 		for _, r := range recs {
 			// Parse ID: gene_copy_accession
 			re := regexp.MustCompile(`^(.*?)_(\d+)_(\S+)$`)
-			m := re.FindStringSubmatch(r.ID)
-			if m != nil {
+			if m := re.FindStringSubmatch(r.ID); m != nil {
+				geneID := m[1]
 				r.ID = m[1] + "_" + m[2]
 				r.ACC = m[3]
-			}
-			if a, ok := annoMap[strings.Split(r.ID, "_")[0]]; ok {
-				r.ABX = append(r.ABX, a.ABX...)
+				if a, ok := annoMap[geneID]; ok {
+					r.ABX = append(r.ABX, a.ABX...)
+				}
+				r.DESC = geneID
 			}
 			seqs = append(seqs, r)
 		}
@@ -107,11 +124,8 @@ func DownloadPlasmidFinder(dir string, force bool) ([]SeqRecord, error) {
 		return nil, err
 	}
 
-	// Find .fsa files
 	var seqs []SeqRecord
-	pattern := filepath.Join(dir, "*.fsa")
-	matches, _ := filepath.Glob(pattern)
-	for _, f := range matches {
+	for _, f := range globSorted(filepath.Join(dir, "*.fsa")) {
 		recs, err := loadFasta(f)
 		if err != nil {
 			continue
@@ -142,9 +156,7 @@ func DownloadMegaRes(dir string, force bool) ([]SeqRecord, error) {
 		return nil, err
 	}
 
-	// Find megares_drugs_*.fasta
-	pattern := filepath.Join(dir, "megares_drugs_*.fasta")
-	matches, _ := filepath.Glob(pattern)
+	matches := globSorted(filepath.Join(dir, "megares_drugs_*.fasta"))
 	if len(matches) == 0 {
 		return nil, fmt.Errorf("no megares fasta files found")
 	}
@@ -225,7 +237,6 @@ func DownloadCARD(dir string, force bool) ([]SeqRecord, error) {
 		return nil, fmt.Errorf("could not extract card.json from tarball")
 	}
 
-	// Parse CARD JSON
 	var card map[string]interface{}
 	if err := loadJSON(jsonFile, &card); err != nil {
 		return nil, fmt.Errorf("failed to parse card.json: %w", err)
@@ -253,7 +264,6 @@ func DownloadCARD(dir string, force bool) ([]SeqRecord, error) {
 		if !ok {
 			continue
 		}
-		// Get first key
 		var firstKey string
 		for k := range seqMap {
 			firstKey = k
@@ -286,11 +296,23 @@ func DownloadCARD(dir string, force bool) ([]SeqRecord, error) {
 			stop = fmax
 		}
 
-		acc := fmt.Sprintf("%s:%d-%d", accession, int(start), int(stop))
+		// Prefer the ARO accession when available
+		aro := ""
+		if a, ok := g["ARO_accession"].(string); ok && a != "" {
+			aro = "ARO:" + a
+		}
+		aro = strings.TrimPrefix(aro, "ARO:ARO:")
+		acc := aro
+		if acc == "" {
+			acc = fmt.Sprintf("%s:%d-%d", accession, int(start), int(stop))
+		}
 
 		desc, _ := g["ARO_description"].(string)
 		if desc == "" {
-			desc, _ = g["ARO_accession"].(string)
+			desc = aro
+		}
+		if desc == "" {
+			desc = id
 		}
 
 		// Parse ARO categories for drug classes
@@ -323,8 +345,22 @@ func DownloadCARD(dir string, force bool) ([]SeqRecord, error) {
 	return seqs, nil
 }
 
-// DownloadNCBI downloads the NCBI AMRFinderPlus database.
+// DownloadNCBI downloads the NCBI AMRFinderPlus reference gene catalog (AMR).
 func DownloadNCBI(dir string, force bool) ([]SeqRecord, error) {
+	return downloadNCBICatalog(dir, force, "AMR")
+}
+
+// DownloadNCBIStress downloads the NCBI AMRFinderPlus stress response genes.
+func DownloadNCBIStress(dir string, force bool) ([]SeqRecord, error) {
+	return downloadNCBICatalog(dir, force, "STRESS")
+}
+
+// DownloadNCBIVirulence downloads the NCBI AMRFinderPlus virulence genes.
+func DownloadNCBIVirulence(dir string, force bool) ([]SeqRecord, error) {
+	return downloadNCBICatalog(dir, force, "VIRULENCE")
+}
+
+func downloadNCBICatalog(dir string, force bool, wantType string) ([]SeqRecord, error) {
 	afp := "https://ftp.ncbi.nlm.nih.gov/pathogen/Antimicrobial_resistance/AMRFinderPlus/database/latest"
 	fastaFile := "amr_cds.ffn"
 	tsvFile := "amr_cds.tsv"
@@ -336,22 +372,29 @@ func DownloadNCBI(dir string, force bool) ([]SeqRecord, error) {
 		return nil, err
 	}
 
-	// Load TSV - key by refseq_nucleotide_accession (column 10, 0-indexed)
-	tsv, err := loadTabular(filepath.Join(dir, tsvFile), 10)
+	tsvNuc, err := loadTabular(filepath.Join(dir, tsvFile), 10)
 	if err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(os.Stderr, "[%s] Loaded %d records\n", tsvFile, len(tsv))
+	tsvProt, err := loadTabular(filepath.Join(dir, tsvFile), 9)
+	if err != nil {
+		return nil, err
+	}
+	tsvGbp, err := loadTabular(filepath.Join(dir, tsvFile), 12)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(os.Stderr, "[%s] Loaded %d protein / %d nucleotide records\n", tsvFile, len(tsvProt), len(tsvNuc))
 
-	// Parse FASTA
 	recs, err := loadFasta(filepath.Join(dir, fastaFile))
 	if err != nil {
 		return nil, err
 	}
 
+	versionRe := regexp.MustCompile(`\.\d+$`)
 	var seqs []SeqRecord
 	for _, r := range recs {
-		// Parse ID: >WP_061158039.1|NG_050200.1|1|1|blaTEM-156|blaTEM|class_A_beta-lactamase_TEM-156
+		// >WP_061158039.1|NG_050200.1|1|1|blaTEM-156|blaTEM|class_A_beta-lactamase_TEM-156
 		parts := strings.Split(r.ID, "|")
 		if len(parts) < 7 {
 			continue
@@ -367,21 +410,26 @@ func DownloadNCBI(dir string, force bool) ([]SeqRecord, error) {
 		if fp != "1" || fn != "1" {
 			continue
 		}
-
-		// Ensure accession has version
-		if !strings.Contains(acc, ".") {
+		if !versionRe.MatchString(acc) {
 			acc += ".1"
 		}
 
-		t, ok := tsv[acc]
+		t, ok := tsvNuc[acc]
+		if !ok {
+			t, ok = tsvProt[pi]
+		}
+		if !ok {
+			t, ok = tsvGbp[pi]
+		}
 		if !ok {
 			continue
 		}
 
-		scope, _ := t["scope"]
-		typ, _ := t["type"]
-		subtype, _ := t["subtype"]
-		if scope != "core" || typ != "AMR" || subtype != "AMR" {
+		if wantType == "AMR" {
+			if t["scope"] != "core" || t["type"] != "AMR" || t["subtype"] != "AMR" {
+				continue
+			}
+		} else if t["type"] != wantType {
 			continue
 		}
 
@@ -393,33 +441,49 @@ func DownloadNCBI(dir string, force bool) ([]SeqRecord, error) {
 			return nil, fmt.Errorf("%s: product is empty", pi)
 		}
 
-		refseqAcc, _ := t["refseq_nucleotide_accession"]
-		subclass, _ := t["subclass"]
+		useAcc := t["refseq_nucleotide_accession"]
+		if useAcc == "" {
+			useAcc = t["genbank_nucleotide_accession"]
+		}
+		if useAcc == "" {
+			useAcc = acc
+		}
+
+		abxStr := t["subclass"]
+		if abxStr == "" {
+			abxStr = t["class"]
+		}
+		if abxStr == "" && wantType == "STRESS" {
+			abxStr = t["subtype"]
+		}
 		var abx []string
-		if subclass != "" {
-			abx = strings.Split(subclass, "/")
+		for _, a := range strings.Split(abxStr, "/") {
+			if a != "" {
+				abx = append(abx, a)
+			}
 		}
 
 		seqs = append(seqs, SeqRecord{
 			ID:   gene,
-			ACC:  refseqAcc,
+			ACC:  useAcc,
 			DESC: prod,
 			SEQ:  r.SEQ,
 			ABX:  abx,
 		})
 	}
-
+	fmt.Fprintf(os.Stderr, "[%s] Kept %d %s sequences\n", fastaFile, len(seqs), wantType)
 	return seqs, nil
 }
 
-// DownloadVFDB downloads the VFDB virulence factor database.
+// DownloadVFDB downloads the VFDB virulence factor database (full set B).
 func DownloadVFDB(dir string, force bool) ([]SeqRecord, error) {
-	gzFile := "vfdb.fa.gz"
-	if err := download("http://www.mgc.ac.cn/VFs/Down/VFDB_setA_nt.fas.gz", filepath.Join(dir, gzFile), force); err != nil {
+	url := "https://www.mgc.ac.cn/VFs/Down/VFDB_setB_nt.fas.gz"
+	gzFile := filepath.Join(dir, "vfdb.fa.gz")
+	if err := download(url, gzFile, force); err != nil {
 		return nil, err
 	}
-	if err := decompressGzip(filepath.Join(dir, gzFile), filepath.Join(dir, "vfdb.fa")); err != nil {
-		return nil, err
+	if err := decompressGzip(gzFile, filepath.Join(dir, "vfdb.fa")); err != nil {
+		return nil, fmt.Errorf("Failed to decompress vfdb.fa.gz (www.mgc.ac.cn may have returned a WAF/HTML page). Please download %s in a browser, save it to '%s', and re-run 'fuse-getdb --db vfdb' without --force.", url, gzFile)
 	}
 
 	seqs, err := loadFasta(filepath.Join(dir, "vfdb.fa"))
@@ -428,17 +492,20 @@ func DownloadVFDB(dir string, force bool) ([]SeqRecord, error) {
 	}
 
 	// >VFG000676(gb|AAD32411) (lef) anthrax toxin lethal factor precursor [...]
+	idRe := regexp.MustCompile(`^(\w+)\(\w+\|(\w+)(\.\d+)?\)$`)
+	descRe := regexp.MustCompile(`^\((.*?)\)\s*`)
+	geneRe := regexp.MustCompile(`(?i)\s+gene$`)
 	for i := range seqs {
-		re := regexp.MustCompile(`^(\w+)\(\w+\|(\w+)(\.\d+)?\)$`)
-		m := re.FindStringSubmatch(seqs[i].ID)
-		if m != nil {
+		if m := idRe.FindStringSubmatch(seqs[i].ID); m != nil {
 			seqs[i].ACC = m[2]
 		}
-		// Parse description for gene name in parentheses
-		descRe := regexp.MustCompile(`^\((.*?)\)`)
-		dm := descRe.FindStringSubmatch(seqs[i].DESC)
-		if dm != nil {
-			seqs[i].ID = dm[1]
+		if dm := descRe.FindStringSubmatch(seqs[i].DESC); dm != nil {
+			gene := trimSpaces(dm[1])
+			gene = geneRe.ReplaceAllString(gene, "")
+			if gene != "" {
+				seqs[i].ID = gene
+			}
+			seqs[i].DESC = seqs[i].DESC[len(dm[0]):]
 		}
 	}
 	return seqs, nil
@@ -457,13 +524,11 @@ func DownloadEcoliVF(dir string, force bool) ([]SeqRecord, error) {
 		return nil, err
 	}
 
-	// >VFG000748(gi:2865308) (espF) EspF [EspF (VF0182)] [Escherichia coli O127:H6 str. E2348/69]
-	// >SPG000142 (cvac) Escherichia coli cvi cvaC operon. [X57525 434-745]
+	idRe := regexp.MustCompile(`^(\w+)(?:\((.*?)\))?$`)
+	strainRe := regexp.MustCompile(`\s\[.*?\]$`)
+	descRe := regexp.MustCompile(`^(?:\((.*?)\)\s+)?(.*)$`)
 	for i := range seqs {
-		// Parse ID
-		idRe := regexp.MustCompile(`^(\w+)(?:\((.*?)\))?$`)
-		m := idRe.FindStringSubmatch(seqs[i].ID)
-		if m != nil {
+		if m := idRe.FindStringSubmatch(seqs[i].ID); m != nil {
 			seqs[i].ID = m[1]
 			if m[2] != "" {
 				seqs[i].ACC = m[2]
@@ -471,14 +536,8 @@ func DownloadEcoliVF(dir string, force bool) ([]SeqRecord, error) {
 				seqs[i].ACC = m[1]
 			}
 		}
-		// Parse description: remove strain name at end
-		desc := seqs[i].DESC
-		// Remove [strain] at end
-		desc = regexp.MustCompile(`\s\[.*?\]$`).ReplaceAllString(desc, "")
-		// Parse (gene) name
-		descRe := regexp.MustCompile(`^(?:\((.*?)\)\s+)?(.*)$`)
-		dm := descRe.FindStringSubmatch(desc)
-		if dm != nil {
+		desc := strainRe.ReplaceAllString(seqs[i].DESC, "")
+		if dm := descRe.FindStringSubmatch(desc); dm != nil {
 			if dm[1] != "" {
 				seqs[i].ID = dm[1]
 			}
@@ -501,7 +560,6 @@ func DownloadUpecExpecVF(dir string, force bool) ([]SeqRecord, error) {
 		return nil, err
 	}
 
-	// Try to find the "Gene name" column
 	var seqs []SeqRecord
 	for _, row := range tsv {
 		geneName, _ := row["Gene name"]
@@ -516,11 +574,7 @@ func DownloadUpecExpecVF(dir string, force bool) ([]SeqRecord, error) {
 			continue
 		}
 
-		var abx []string
-		if class != "" {
-			abx = []string{class}
-		}
-
+		abx := []string{class}
 		seqs = append(seqs, SeqRecord{
 			ID:   geneName,
 			ACC:  acc + ":" + begin + "-" + end,
@@ -586,63 +640,497 @@ func DownloadBacMet2(dir string, force bool) ([]SeqRecord, error) {
 	return seqs, nil
 }
 
-// DownloadVictors downloads the VICTORS virulence factor database.
+// DownloadVictors downloads the VICTORS virulence factor protein database.
 func DownloadVictors(dir string, force bool) ([]SeqRecord, error) {
-	ffnFile := "victors.ffn"
 	faaFile := "victors.faa"
-
-	if err := download("http://phidias.us/victors/downloads/gen_downloads.php",
-		filepath.Join(dir, ffnFile), force); err != nil {
-		return nil, err
-	}
-	if err := download("http://phidias.us/victors/downloads/gen_downloads_protein.php",
+	if err := download("https://phidias.us/victors/downloads/gen_downloads_protein.php",
 		filepath.Join(dir, faaFile), force); err != nil {
 		return nil, err
 	}
-
-	// Parse FAA for GI -> ACC, DESC mapping
-	giMap := make(map[string]struct {
-		ACC  string
-		DESC string
-	})
-	faaData, err := os.ReadFile(filepath.Join(dir, faaFile))
+	seqs, err := loadFasta(filepath.Join(dir, faaFile))
 	if err != nil {
 		return nil, err
 	}
-	for _, line := range strings.Split(string(faaData), "\n") {
-		if !strings.HasPrefix(line, ">") {
+	giRe := regexp.MustCompile(`^gi\|\d+\|[^|]+\|([^|]+)\|`)
+	for i := range seqs {
+		acc := seqs[i].ID
+		if m := giRe.FindStringSubmatch(seqs[i].ID); m != nil {
+			acc = m[1]
+		}
+		seqs[i].ID = acc
+		seqs[i].ACC = acc
+		desc := trimSpaces(seqs[i].DESC)
+		if desc == "" {
+			desc = acc
+		}
+		seqs[i].DESC = desc
+		seqs[i].TYPE = "prot"
+	}
+	return seqs, nil
+}
+
+// DownloadVirulenceFinder downloads the VirulenceFinder database.
+func DownloadVirulenceFinder(dir string, force bool) ([]SeqRecord, error) {
+	name := "virulencefinder_db"
+	url := "https://bitbucket.org/genomicepidemiology/" + name + ".git"
+	repoDir, err := cloneRepo(dir, name, url, force)
+	if err != nil {
+		return nil, err
+	}
+
+	// notes.txt: "gene:  description:"
+	anno := make(map[string]string)
+	notes, err := os.ReadFile(filepath.Join(repoDir, "notes.txt"))
+	if err != nil {
+		return nil, fmt.Errorf("can't read notes.txt: %w", err)
+	}
+	for _, line := range strings.Split(string(notes), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") || !strings.Contains(line, ":") {
 			continue
 		}
-		// >gi|115534244|ref|YP_783826.1| hypothetical protein pCJ01p4 [Campylobacter jejuni]
-		re := regexp.MustCompile(`>gi.(\d+).ref.([^|]+). ([^[]+)`)
-		m := re.FindStringSubmatch(line)
-		if m != nil {
-			giMap[m[1]] = struct {
-				ACC  string
-				DESC string
-			}{m[2], strings.TrimSpace(m[3])}
+		parts := strings.SplitN(line, ":", 3)
+		gene := trimSpaces(parts[0])
+		desc := ""
+		if len(parts) > 1 {
+			desc = trimSpaces(parts[1])
+		}
+		if gene == "" || desc == "" {
+			continue
+		}
+		if _, ok := anno[gene]; !ok {
+			anno[gene] = desc
+		}
+		if _, ok := anno[strings.ToLower(gene)]; !ok {
+			anno[strings.ToLower(gene)] = desc
 		}
 	}
+	fmt.Fprintf(os.Stderr, "get_virulencefinder: %s %d annotations\n", filepath.Join(repoDir, "notes.txt"), len(anno))
 
-	seqs, err := loadFasta(filepath.Join(dir, ffnFile))
-	if err != nil {
-		return nil, err
+	var seqs []SeqRecord
+	for _, fastaFile := range globSorted(filepath.Join(repoDir, "*.fsa")) {
+		recs, err := loadFasta(fastaFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: can't read %s: %v\n", fastaFile, err)
+			continue
+		}
+		seqs = append(seqs, recs...)
 	}
 
-	// >gi|115534241:2616-3152 Campylobacter jejuni plasmid pCJ01, complete sequence
+	// >aur:1:BA000018.3
+	// >stx1:1:M24352:1
+	// >estb-STb2:NEMH01000033
 	for i := range seqs {
-		re := regexp.MustCompile(`gi.(\d+):(\d+)-(\d+)`)
-		m := re.FindStringSubmatch(seqs[i].ID)
-		if m != nil {
-			gi := m[1]
-			if info, ok := giMap[gi]; ok {
-				seqs[i].ACC = info.ACC
-				seqs[i].DESC = info.DESC
-			} else {
-				seqs[i].ACC = fmt.Sprintf("gi|%s:%s-%s", gi, m[2], m[3])
-				seqs[i].DESC = "hypothetical protein"
-			}
+		x := strings.Split(seqs[i].ID, ":")
+		var id, acc, copy string
+		switch {
+		case len(x) == 2:
+			id, acc = x[0], x[1]
+			seqs[i].ID = id
+		case len(x) == 4 && x[3] == x[1]:
+			id, copy, acc = x[0], x[1], x[2]
+			seqs[i].ID = id + "_" + copy
+		case len(x) >= 3:
+			id, copy = x[0], x[1]
+			acc = strings.Join(x[2:], ":")
+			seqs[i].ID = id + "_" + copy
+		default:
+			id = seqs[i].ID
+			acc = ""
+		}
+		seqs[i].ACC = acc
+		if d, ok := anno[id]; ok {
+			seqs[i].DESC = d
+		} else if d, ok := anno[strings.ToLower(id)]; ok {
+			seqs[i].DESC = d
+		} else {
+			seqs[i].DESC = id
 		}
 	}
 	return seqs, nil
+}
+
+// DownloadSerotypeFinder downloads the SerotypeFinder database.
+func DownloadSerotypeFinder(dir string, force bool) ([]SeqRecord, error) {
+	name := "serotypefinder_db"
+	url := "https://bitbucket.org/genomicepidemiology/" + name + ".git"
+	repoDir, err := cloneRepo(dir, name, url, force)
+	if err != nil {
+		return nil, err
+	}
+
+	var seqs []SeqRecord
+	for _, fastaFile := range globSorted(filepath.Join(repoDir, "*.fsa")) {
+		recs, err := loadFasta(fastaFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: can't read %s: %v\n", fastaFile, err)
+			continue
+		}
+		seqs = append(seqs, recs...)
+	}
+
+	// >fliC_307_AY249994_H9
+	// >wzx_1_GU299791_O1
+	seroRe := regexp.MustCompile(`(?i)^([^_]+)_(\d+)_(.+)_([OH][^_]+)$`)
+	plainRe := regexp.MustCompile(`^([^_]+)_(\d+)_(\S+)$`)
+	for i := range seqs {
+		seqs[i].ID = strings.ReplaceAll(seqs[i].ID, "\r", "")
+		if m := seroRe.FindStringSubmatch(seqs[i].ID); m != nil {
+			gene, acc, sero := m[1], m[3], m[4]
+			seqs[i].ID = gene + "-" + sero
+			seqs[i].ACC = acc
+			seqs[i].DESC = gene + " " + sero + " antigen"
+		} else if m := plainRe.FindStringSubmatch(seqs[i].ID); m != nil {
+			gene, copy, acc := m[1], m[2], m[3]
+			seqs[i].ID = gene + "_" + copy
+			seqs[i].ACC = acc
+			seqs[i].DESC = gene
+		}
+	}
+	return seqs, nil
+}
+
+// DownloadDisinFinder downloads the DisinFinder database.
+func DownloadDisinFinder(dir string, force bool) ([]SeqRecord, error) {
+	name := "disinfinder_db"
+	url := "https://bitbucket.org/genomicepidemiology/" + name + ".git"
+	repoDir, err := cloneRepo(dir, name, url, force)
+	if err != nil {
+		return nil, err
+	}
+
+	type anno struct {
+		DESC string
+		ABX  []string
+	}
+	annoMap := make(map[string]anno)
+	pheno, err := os.ReadFile(filepath.Join(repoDir, "phenotypes.txt"))
+	if err != nil {
+		return nil, fmt.Errorf("can't read phenotypes.txt: %w", err)
+	}
+	skipWord := regexp.MustCompile(`(?i)unknown|notes|^none`)
+	for _, line := range strings.Split(string(pheno), "\n") {
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "Gene_accession") {
+			continue
+		}
+		x := strings.Split(line, "\t")
+		if len(x) == 0 || trimSpaces(x[0]) == "" {
+			continue
+		}
+		geneAcc := trimSpaces(x[0])
+		class := ""
+		if len(x) > 1 {
+			class = trimSpaces(x[1])
+		}
+		mech := ""
+		if len(x) > 4 {
+			mech = trimSpaces(x[4])
+		}
+		var abx []string
+		if len(x) > 2 {
+			for _, a := range regexp.MustCompile(`,\s*`).Split(x[2], -1) {
+				a = trimSpaces(a)
+				if a != "" && !skipWord.MatchString(a) {
+					abx = append(abx, a)
+				}
+			}
+		}
+		var descParts []string
+		if class != "" {
+			descParts = append(descParts, class)
+		}
+		if mech != "" {
+			descParts = append(descParts, mech)
+		}
+		annoMap[geneAcc] = anno{DESC: strings.Join(descParts, " - "), ABX: abx}
+	}
+	fmt.Fprintf(os.Stderr, "get_disinfinder: %s %d records\n", filepath.Join(repoDir, "phenotypes.txt"), len(annoMap))
+
+	var seqs []SeqRecord
+	for _, fastaFile := range globSorted(filepath.Join(repoDir, "*.fsa")) {
+		recs, err := loadFasta(fastaFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: can't read %s: %v\n", fastaFile, err)
+			continue
+		}
+		seqs = append(seqs, recs...)
+	}
+
+	idRe := regexp.MustCompile(`^(.*?)_(\d+)_(\S+)$`)
+	for i := range seqs {
+		orig := seqs[i].ID
+		var id, copy, acc string
+		matched := false
+		if m := idRe.FindStringSubmatch(orig); m != nil {
+			id, copy, acc = m[1], m[2], m[3]
+			matched = true
+			seqs[i].ID = id + "_" + copy
+		}
+		seqs[i].ACC = acc
+		a, ok := annoMap[orig]
+		if ok && a.DESC != "" {
+			seqs[i].DESC = a.DESC
+		} else if matched {
+			seqs[i].DESC = id
+		} else {
+			seqs[i].DESC = orig
+		}
+		if ok && len(a.ABX) > 0 {
+			seqs[i].ABX = append(seqs[i].ABX, a.ABX...)
+		}
+	}
+	return seqs, nil
+}
+
+// DownloadFimTyper downloads the FimTyper database.
+func DownloadFimTyper(dir string, force bool) ([]SeqRecord, error) {
+	name := "fimtyper_db"
+	url := "https://bitbucket.org/genomicepidemiology/" + name + ".git"
+	repoDir, err := cloneRepo(dir, name, url, force)
+	if err != nil {
+		return nil, err
+	}
+
+	var seqs []SeqRecord
+	for _, fastaFile := range globSorted(filepath.Join(repoDir, "*.fsa")) {
+		recs, err := loadFasta(fastaFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "WARNING: can't read %s: %v\n", fastaFile, err)
+			continue
+		}
+		seqs = append(seqs, recs...)
+	}
+
+	for i := range seqs {
+		seqs[i].ID = strings.ReplaceAll(seqs[i].ID, "\r", "")
+		seqs[i].ACC = seqs[i].ID
+		seqs[i].DESC = "Type 1 fimbrial adhesin " + seqs[i].ID
+	}
+	return seqs, nil
+}
+
+// DownloadResFinderFG downloads the ResFinderFG database.
+func DownloadResFinderFG(dir string, force bool) ([]SeqRecord, error) {
+	fastaFile := "ResFinder_FG.fasta"
+	if err := download(
+		"https://raw.githubusercontent.com/RemiGSC/ResFinder_FG_Construction/main/output/RFG_db/ResFinder_FG.fasta",
+		filepath.Join(dir, fastaFile), force); err != nil {
+		return nil, err
+	}
+	seqs, err := loadFasta(filepath.Join(dir, fastaFile))
+	if err != nil {
+		return nil, err
+	}
+	// >beta-lactamase|EU885954.1|larval_midguts|CAR
+	abxSep := regexp.MustCompile(`[,;/]+`)
+	for i := range seqs {
+		seqs[i].ID = strings.ReplaceAll(seqs[i].ID, "\r", "")
+		x := strings.Split(seqs[i].ID, "|")
+		gene := x[0]
+		acc, src, abx := "", "", ""
+		if len(x) > 1 {
+			acc = x[1]
+		}
+		if len(x) > 2 {
+			src = strings.ReplaceAll(x[2], "_", " ")
+		}
+		if len(x) > 3 {
+			abx = x[3]
+		}
+		seqs[i].ID = gene
+		seqs[i].ACC = acc
+		if src != "" {
+			seqs[i].DESC = gene + " (" + src + ")"
+		} else {
+			seqs[i].DESC = gene
+		}
+		var abxList []string
+		for _, a := range abxSep.Split(abx, -1) {
+			if a != "" {
+				abxList = append(abxList, a)
+			}
+		}
+		seqs[i].ABX = abxList
+	}
+	return seqs, nil
+}
+
+// DownloadClever downloads the CLEVER database (protein).
+func DownloadClever(dir string, force bool) ([]SeqRecord, error) {
+	zipFile := "CLEVER_2.0.zip"
+	if err := download("https://microbiology.se/clever_db/CLEVER_2.0.zip", filepath.Join(dir, zipFile), force); err != nil {
+		return nil, err
+	}
+	if err := decompressZip(filepath.Join(dir, zipFile), dir); err != nil {
+		return nil, err
+	}
+	fastaFile := filepath.Join(dir, "CLEVER_2.0", "CLEVER.families.faa")
+	if _, err := os.Stat(fastaFile); err != nil {
+		return nil, fmt.Errorf("Could not find CLEVER_2.0/CLEVER.families.faa in %s", zipFile)
+	}
+	seqs, err := loadFasta(fastaFile)
+	if err != nil {
+		return nil, err
+	}
+
+	// >C2|aac(6')-Ib|aac6p-25_4|EMV|ResFinder|M23634.1 aac6p E M V ResFinder ...
+	for i := range seqs {
+		seqs[i].ID = strings.ReplaceAll(seqs[i].ID, "\r", "")
+		x := strings.Split(seqs[i].ID, "|")
+		get := func(k int) string {
+			if k < len(x) {
+				return x[k]
+			}
+			return ""
+		}
+		gene, fam, code, src, acc := get(1), get(2), get(3), get(4), get(5)
+		id := gene
+		if id == "" {
+			id = fam
+		}
+		if id == "" {
+			id = seqs[i].ID
+		}
+		seqs[i].ID = id
+		if acc == "" {
+			acc = fam
+		}
+		seqs[i].ACC = acc
+		var desc []string
+		if fam != "" {
+			desc = append(desc, fam)
+		}
+		if code != "" {
+			desc = append(desc, "["+code+"]")
+		}
+		if src != "" {
+			desc = append(desc, src)
+		}
+		seqs[i].DESC = strings.Join(desc, " ")
+		seqs[i].TYPE = "prot"
+	}
+	return seqs, nil
+}
+
+// DownloadBagel4 downloads the BAGEL4 bacteriocin database (protein).
+func DownloadBagel4(dir string, force bool) ([]SeqRecord, error) {
+	base := "https://raw.githubusercontent.com/annejong/BAGEL4/master/db_proteins"
+	var all []SeqRecord
+	for _, cls := range []string{"1", "2", "3"} {
+		f := "bagel4_class" + cls + "bacteriocin_db.fasta"
+		if err := download(base+"/"+f, filepath.Join(dir, f), force); err != nil {
+			return nil, err
+		}
+		seqs, err := loadFasta(filepath.Join(dir, f))
+		if err != nil {
+			return nil, err
+		}
+		// >1.1;Anacyclamide_(AcyE)
+		for i := range seqs {
+			seqs[i].ID = strings.ReplaceAll(seqs[i].ID, "\r", "")
+			x := strings.SplitN(seqs[i].ID, ";", 2)
+			bid := x[0]
+			name := bid
+			if len(x) > 1 {
+				name = x[1]
+			}
+			name = strings.TrimRight(name, "_")
+			name = regexp.MustCompile(`\s+`).ReplaceAllString(name, "_")
+			if name == "" {
+				name = "BAGEL4_" + bid
+			}
+			seqs[i].ID = name
+			seqs[i].ACC = "BAGEL4:" + bid
+			seqs[i].DESC = name + " (Class " + cls + " bacteriocin)"
+			seqs[i].ABX = []string{"CLASS_" + cls}
+			seqs[i].TYPE = "prot"
+		}
+		all = append(all, seqs...)
+	}
+	return all, nil
+}
+
+// DownloadISEScan downloads the ISEScan transposase database (protein).
+func DownloadISEScan(dir string, force bool) ([]SeqRecord, error) {
+	fastaFile := "clusters.single.faa"
+	if err := download(
+		"https://raw.githubusercontent.com/xiezhq/ISEScan/master/pHMMs/clusters.single.faa",
+		filepath.Join(dir, fastaFile), force); err != nil {
+		return nil, err
+	}
+	seqs, err := loadFasta(filepath.Join(dir, fastaFile))
+	if err != nil {
+		return nil, err
+	}
+	// >IS91_10|IS91||protein:plasmid:125550
+	for i := range seqs {
+		seqs[i].ID = strings.ReplaceAll(seqs[i].ID, "\r", "")
+		x := strings.Split(seqs[i].ID, "|")
+		cluster := x[0]
+		fam, src := "IS", ""
+		if len(x) > 1 && x[1] != "" {
+			fam = x[1]
+		}
+		if len(x) > 3 {
+			src = x[3]
+		}
+		seqs[i].ID = cluster
+		seqs[i].ACC = src
+		seqs[i].DESC = "IS family " + fam + " transposase"
+		seqs[i].ABX = []string{fam}
+		seqs[i].TYPE = "prot"
+	}
+	return seqs, nil
+}
+
+// DownloadCryptoGenotyper downloads the CryptoGenotyper reference database.
+func DownloadCryptoGenotyper(dir string, force bool) ([]SeqRecord, error) {
+	base := "https://raw.githubusercontent.com/phac-nml/CryptoGenotyper/master/CryptoGenotyper/reference_database"
+	gp60File := "gp60_ref.fa"
+	msrFile := "msr_ref.fa"
+	if err := download(base+"/"+gp60File, filepath.Join(dir, gp60File), force); err != nil {
+		return nil, err
+	}
+	if err := download(base+"/"+msrFile, filepath.Join(dir, msrFile), force); err != nil {
+		return nil, err
+	}
+
+	var all []SeqRecord
+	// >C.hominis|Ia(EU095263)
+	// >C.hominis|Ib|a(DQ665688)
+	gpRe := regexp.MustCompile(`^([^|]+)\|([^()]+)\(([^()]+)\)$`)
+	gp60, err := loadFasta(filepath.Join(dir, gp60File))
+	if err != nil {
+		return nil, err
+	}
+	for i := range gp60 {
+		gp60[i].ID = strings.TrimRight(gp60[i].ID, " \t\r\n")
+		if m := gpRe.FindStringSubmatch(gp60[i].ID); m != nil {
+			species, subtype, acc := m[1], m[2], m[3]
+			gene := strings.ReplaceAll(subtype, "|", "_")
+			gp60[i].ID = "gp60-" + gene
+			gp60[i].ACC = acc
+			gp60[i].DESC = species + " gp60 subtype " + subtype
+		}
+	}
+	all = append(all, gp60...)
+
+	// >C.fayeri|AF112570
+	// >C.andersoni(TypeA)|LC012013.1
+	msrRe := regexp.MustCompile(`^([^|]+)\|([^|]+)$`)
+	msr, err := loadFasta(filepath.Join(dir, msrFile))
+	if err != nil {
+		return nil, err
+	}
+	for i := range msr {
+		msr[i].ID = strings.TrimRight(msr[i].ID, " \t\r\n")
+		if m := msrRe.FindStringSubmatch(msr[i].ID); m != nil {
+			species, acc := m[1], m[2]
+			msr[i].ID = "18S-" + species
+			msr[i].ACC = acc
+			msr[i].DESC = species + " 18S SSU rRNA"
+		}
+	}
+	all = append(all, msr...)
+
+	return all, nil
 }

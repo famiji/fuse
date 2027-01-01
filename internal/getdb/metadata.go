@@ -1,0 +1,200 @@
+// Code generated from database metadata; DO NOT EDIT.
+package getdb
+
+// DBMeta holds descriptive metadata for a built-in database.
+type DBMeta struct {
+	Fullname    string
+	Description string
+	URL         string
+	Citation    string
+	License     string
+	Message     string
+}
+
+// dbMetaTable holds the descriptive metadata for each built-in database.
+var dbMetaTable = map[string]DBMeta{
+	"resfinder": {
+		Fullname:    "ResFinder Database",
+		Description: "Acquired antimicrobial resistance genes (Center for Genomic Epidemiology)",
+		URL:         "https://bitbucket.org/genomicepidemiology/resfinder_db",
+		Citation:    "Bortolaia V et al. (2020) ResFinder 4.0 for predictions of phenotypes from genotypes. J Antimicrob Chemother 75(12):3491-3500. doi:10.1093/jac/dkaa345",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+	"plasmidfinder": {
+		Fullname:    "PlasmidFinder Database",
+		Description: "Plasmid replicon typing sequences (Center for Genomic Epidemiology)",
+		URL:         "https://bitbucket.org/genomicepidemiology/plasmidfinder_db",
+		Citation:    "Carattoli A et al. (2014) In silico detection and typing of plasmids using PlasmidFinder and plasmid multilocus sequence typing. Antimicrob Agents Chemother 58(7):3895-3903. doi:10.1128/AAC.02412-14",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+	"megares": {
+		Fullname:    "MEGARes",
+		Description: "Antimicrobial drug, biocide, and metal resistance genes",
+		URL:         "https://www.meglab.org/megares/",
+		Citation:    "Bonin N et al. (2023) MEGARes and AMR++, v3.0: an updated comprehensive database of antimicrobial resistance determinants and an improved software pipeline for classification using high-throughput sequencing. Nucleic Acids Res 51(D1):D744-D752. doi:10.1093/nar/gkac1047",
+		License:     "GPL-3.0",
+		Message:     "",
+	},
+	"argannot": {
+		Fullname:    "ARG-ANNOT (Antibiotic Resistance Gene-ANNOTation)",
+		Description: "Acquired antibiotic resistance genes (IHU Mediterranee Infection)",
+		URL:         "http://en.mediterranee-infection.com/article.php?laref=283&titre=arg-annot",
+		Citation:    "Gupta SK et al. (2014) ARG-ANNOT, a new bioinformatic tool to discover antibiotic resistance genes in bacterial genomes. Antimicrob Agents Chemother 58(1):212-220. doi:10.1128/AAC.01310-13",
+		License:     "Free for academic and research use",
+		Message:     "",
+	},
+	"card": {
+		Fullname:    "Comprehensive Antibiotic Resistance Database",
+		Description: "Curated antimicrobial resistance genes and ontology (ARO)",
+		URL:         "https://card.mcmaster.ca/",
+		Citation:    "Alcock BP et al. (2023) CARD 2023: expanded curation, support for machine learning, and resistome prediction at the Comprehensive Antibiotic Resistance Database. Nucleic Acids Res 51(D1):D690-D699. doi:10.1093/nar/gkac920",
+		License:     "Free for academic, government, and non-profit use; commercial licence required (McMaster University)",
+		Message:     "CARD data are free for academic, government and non-profit use. Commercial organizations require a licence from McMaster University to use CARD data, including the CARD database bundled with ABRicate. See https://card.mcmaster.ca/about.",
+	},
+	"ncbi": {
+		Fullname:    "NCBI AMRFinderPlus Reference Gene Catalog",
+		Description: "Acquired antimicrobial resistance genes (NCBI Bacterial Antimicrobial Resistance Reference Gene Database)",
+		URL:         "https://www.ncbi.nlm.nih.gov/pathogens/antimicrobial-resistance/AMRFinder/",
+		Citation:    "Feldgarden M et al. (2021) AMRFinderPlus and the Reference Gene Catalog facilitate examination of the genomic links among antimicrobial resistance, stress response, and virulence. Sci Rep 11:12728. doi:10.1038/s41598-021-91456-0",
+		License:     "Public Domain (United States Government Work)",
+		Message:     "",
+	},
+	"ncbi_stress": {
+		Fullname:    "NCBI AMRFinderPlus Stress Response Genes",
+		Description: "Stress response genes (biocide, metal, heat, and acid resistance) from the NCBI AMRFinderPlus Reference Gene Catalog",
+		URL:         "https://www.ncbi.nlm.nih.gov/pathogens/antimicrobial-resistance/AMRFinder/",
+		Citation:    "Feldgarden M et al. (2021) AMRFinderPlus and the Reference Gene Catalog facilitate examination of the genomic links among antimicrobial resistance, stress response, and virulence. Sci Rep 11:12728. doi:10.1038/s41598-021-91456-0",
+		License:     "Public Domain (United States Government Work)",
+		Message:     "",
+	},
+	"ncbi_virulence": {
+		Fullname:    "NCBI AMRFinderPlus Virulence Genes",
+		Description: "Curated virulence genes from the NCBI AMRFinderPlus Reference Gene Catalog",
+		URL:         "https://www.ncbi.nlm.nih.gov/pathogens/antimicrobial-resistance/AMRFinder/",
+		Citation:    "Feldgarden M et al. (2021) AMRFinderPlus and the Reference Gene Catalog facilitate examination of the genomic links among antimicrobial resistance, stress response, and virulence. Sci Rep 11:12728. doi:10.1038/s41598-021-91456-0",
+		License:     "Public Domain (United States Government Work)",
+		Message:     "",
+	},
+	"vfdb": {
+		Fullname:    "Virulence Factor Database (VFDB)",
+		Description: "Curated bacterial virulence factors (full dataset, set B)",
+		URL:         "https://www.mgc.ac.cn/VFs/",
+		Citation:    "Chen L et al. (2016) VFDB 2016: hierarchical and refined dataset for big data analysis--10 years on. Nucleic Acids Res 44(D1):D694-D697. doi:10.1093/nar/gkv1239",
+		License:     "Free for academic and non-profit research use",
+		Message:     "",
+	},
+	"ecoli_vf": {
+		Fullname:    "E. coli Virulence Factors (PHAC-NML)",
+		Description: "Curated Escherichia coli virulence factor genes",
+		URL:         "https://github.com/phac-nml/ecoli_vf",
+		Citation:    "Public Health Agency of Canada, National Microbiology Laboratory (https://github.com/phac-nml/ecoli_vf)",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+	"upec_expec_vf": {
+		Fullname:    "UPEC/ExPEC Virulence Factor Database",
+		Description: "Uropathogenic and extraintestinal pathogenic E. coli virulence factor genes",
+		URL:         "https://github.com/FordeGenomics/ST167_Code/tree/main/UPEC-ExPEC_VF",
+		Citation:    "Forde Genomics Lab (https://github.com/FordeGenomics/ST167_Code/tree/main/UPEC-ExPEC_VF)",
+		License:     "MIT",
+		Message:     "",
+	},
+	"ecoh": {
+		Fullname:    "EcOH (E. coli O and H Antigen Database)",
+		Description: "Escherichia coli O-antigen and H-antigen serotype genes",
+		URL:         "https://github.com/katholt/srst2",
+		Citation:    "Ingle DJ et al. (2016) In silico serotyping of E. coli from short read data identifies limited novel O-loci but extensive diversity of O:H serotype combinations within and between pathogenic lineages. Microb Genom 2(7):e000064. doi:10.1099/mgen.0.000064",
+		License:     "BSD-3-Clause",
+		Message:     "",
+	},
+	"bacmet2": {
+		Fullname:    "BacMet2 (Antibacterial Biocide and Metal Resistance Genes Database)",
+		Description: "Experimentally confirmed antibacterial biocide and metal resistance protein sequences",
+		URL:         "http://bacmet.biomedicine.gu.se/",
+		Citation:    "Pal C et al. (2014) BacMet: antibacterial biocide and metal resistance genes database. Nucleic Acids Res 42(D1):D737-D743. doi:10.1093/nar/gkt1252",
+		License:     "CC BY 3.0",
+		Message:     "",
+	},
+	"victors": {
+		Fullname:    "VICTORS Virulence Factors Database",
+		Description: "Manually curated microbial virulence factor protein sequences",
+		URL:         "https://phidias.us/victors/",
+		Citation:    "Sayers S et al. (2019) Victors: a web-based knowledge base of virulence factors in human and animal pathogens. Nucleic Acids Res 47(D1):D693-D700. doi:10.1093/nar/gky999",
+		License:     "CC BY 4.0",
+		Message:     "",
+	},
+	"virulencefinder": {
+		Fullname:    "VirulenceFinder Database",
+		Description: "Curated bacterial virulence genes (Center for Genomic Epidemiology)",
+		URL:         "https://bitbucket.org/genomicepidemiology/virulencefinder_db",
+		Citation:    "Joensen KG et al. (2014) J Clin Microbiol 52(5):1501-1510. doi:10.1128/JCM.03617-13; Malberg Tetzschner AM et al. (2020) J Clin Microbiol 58(10):e01269-20. doi:10.1128/JCM.01269-20",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+	"cryptogenotyper": {
+		Fullname:    "CryptoGenotyper Reference Database",
+		Description: "Cryptosporidium 18S rRNA (MSR) and gp60 genotyping reference sequences",
+		URL:         "https://github.com/phac-nml/CryptoGenotyper",
+		Citation:    "Yanta CA et al. (2021) CryptoGenotyper: A new bioinformatics tool for rapid Cryptosporidium identification. Food Waterborne Parasitol 23:e00115. doi:10.1016/j.fawpar.2021.e00115",
+		License:     "Open source (Public Health Agency of Canada)",
+		Message:     "",
+	},
+	"serotypefinder": {
+		Fullname:    "SerotypeFinder Database",
+		Description: "Escherichia coli O and H antigen serotyping genes (Center for Genomic Epidemiology)",
+		URL:         "https://bitbucket.org/genomicepidemiology/serotypefinder_db",
+		Citation:    "Joensen KG et al. (2015) Rapid and Easy In Silico Serotyping of Escherichia coli Isolates by Use of Whole-Genome Sequencing Data. J Clin Microbiol 53(8):2410-2426. doi:10.1128/JCM.00008-15",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+	"disinfinder": {
+		Fullname:    "DisinFinder Database",
+		Description: "Disinfectant and biocide resistance genes (Center for Genomic Epidemiology)",
+		URL:         "https://bitbucket.org/genomicepidemiology/disinfinder_db",
+		Citation:    "Bortolaia V et al. (2020) ResFinder 4.0 for predictions of phenotypes from genotypes. J Antimicrob Chemother 75(12):3491-3500. doi:10.1093/jac/dkaa345",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+	"fimtyper": {
+		Fullname:    "FimTyper Database",
+		Description: "Escherichia coli fimH subtyping alleles (Center for Genomic Epidemiology)",
+		URL:         "https://bitbucket.org/genomicepidemiology/fimtyper_db",
+		Citation:    "Roer L et al. (2017) Development of a Web Tool for Escherichia coli Subtyping Based on fimH Alleles. J Clin Microbiol 55(8):2538-2543. doi:10.1128/JCM.00737-17",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+	"resfinderfg": {
+		Fullname:    "ResFinderFG Database",
+		Description: "Functional metagenomics-derived antibiotic resistance genes (ResFinderFG v2.0)",
+		URL:         "https://github.com/RemiGSC/ResFinder_FG_Construction",
+		Citation:    "Gschwind R et al. (2023) ResFinderFG v2.0: a database of antibiotic resistance genes obtained by functional metagenomics. Nucleic Acids Res 51(W1):W493-W500. doi:10.1093/nar/gkad384",
+		License:     "Open source (https://github.com/RemiGSC/ResFinder_FG_Construction)",
+		Message:     "",
+	},
+	"clever": {
+		Fullname:    "CLEVER Antibiotic Resistance Gene Database",
+		Description: "Verified and latent environmental antibiotic resistance gene families (CLEVER v2.0)",
+		URL:         "https://microbiology.se/clever/",
+		Citation:    "Bengtsson-Palme J et al. (2026) CLEVER: Comprehensive Library of Established and Verified Environmental Resistance genes (https://microbiology.se/clever/)",
+		License:     "Open source (https://github.com/bengtssonpalme/CLEVER)",
+		Message:     "",
+	},
+	"bagel4": {
+		Fullname:    "BAGEL4 Bacteriocin Database",
+		Description: "Bacterial Class I, II, and III bacteriocin and RiPP core peptide protein sequences (BAGEL4)",
+		URL:         "http://bagel4.molgenrug.nl/",
+		Citation:    "van Heel AJ et al. (2018) BAGEL4: a user-friendly web server to thoroughly mine RiPPs and bacteriocins. Nucleic Acids Res 46(W1):W278-W281. doi:10.1093/nar/gky383",
+		License:     "Open source (https://github.com/annejong/BAGEL4)",
+		Message:     "",
+	},
+	"isescan": {
+		Fullname:    "ISEScan Transposase Database",
+		Description: "Insertion sequence (IS) family transposase reference proteins (ISEScan)",
+		URL:         "https://github.com/xiezhq/ISEScan",
+		Citation:    "Xie Z, Tang H (2017) ISEScan: automated identification of insertion sequence elements in prokaryotic genomes. Bioinformatics 33(21):3340-3347. doi:10.1093/bioinformatics/btx433",
+		License:     "Apache-2.0",
+		Message:     "",
+	},
+}
