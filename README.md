@@ -204,6 +204,15 @@ fuse --datadir db --outfmt fasta assembly.fa
 └── Makefile
 ```
 
+## Citation
+
+If you use Fuse in your work, please cite ABRicate, the original software it reimplements:
+
+* Seemann T, *ABRicate*, GitHub <https://github.com/tseemann/abricate>
+
+Please also cite the database(s) you used; the `citation` field in each database's `metadata.json`
+is printed when you run Fuse.
+
 ## Acknowledgements
 
 Fuse is a Go reimplementation of [ABRicate](https://github.com/tseemann/abricate) by
