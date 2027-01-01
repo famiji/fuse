@@ -13,29 +13,33 @@ import (
 
 // Hit represents a single BLAST hit with all fields used by Fuse.
 type Hit struct {
-	QSeqID  string
-	QStart  int
-	QEnd    int
-	QLen    int
-	SSeqID  string
-	SStart  int
-	SEnd    int
-	SLen    int
-	SStrand string
-	EValue  float64
-	Length  int
-	PIdent  float64
-	Gaps    int
-	GapOpen int
-	STitle  string
+	QSeqID   string
+	QStart   int
+	QEnd     int
+	QLen     int
+	SSeqID   string
+	SStart   int
+	SEnd     int
+	SLen     int
+	SStrand  string
+	Strand   string // "+" or "-", after normalising coordinates
+	EValue   string // raw value as printed by BLAST
+	Bitscore string // raw value as printed by BLAST
+	BitScore float64
+	Length   int
+	PIdent   float64
+	Gaps     int
+	GapOpen  int
+	STitle   string
+	QSeq     string // aligned query sequence (protein for blastx)
 }
 
 // BlastFields are the output fields requested from BLAST.
 var BlastFields = []string{
 	"qseqid", "qstart", "qend", "qlen",
 	"sseqid", "sstart", "send", "slen", "sstrand",
-	"evalue", "length", "pident", "gaps", "gapopen",
-	"stitle",
+	"evalue", "bitscore", "length", "pident", "gaps", "gapopen",
+	"stitle", "qseq",
 }
 
 // Options configures the BLAST search.
@@ -45,7 +49,6 @@ type Options struct {
 	MinID     float64
 	Threads   int
 	EValue    string
-	CullLimit int
 	MaxTarget int
 }
 
@@ -58,7 +61,6 @@ func buildArgs(opts Options, queryPath string) (string, []string) {
 		"-outfmt", format,
 		"-num_threads", strconv.Itoa(opts.Threads),
 		"-evalue", opts.EValue,
-		"-culling_limit", strconv.Itoa(opts.CullLimit),
 		"-max_target_seqs", strconv.Itoa(opts.MaxTarget),
 	}
 	if queryPath != "" {
@@ -67,11 +69,47 @@ func buildArgs(opts Options, queryPath string) (string, []string) {
 
 	if opts.DBType == "nucl" {
 		args = append(args, "-task", "blastn", "-dust", "no",
-			"-perc_identity", fmt.Sprintf("%.0f", opts.MinID))
+			"-perc_identity", strconv.FormatFloat(opts.MinID, 'g', -1, 64))
 		return "blastn", args
 	}
 	args = append(args, "-task", "blastx-fast", "-seg", "no")
 	return "blastx", args
+}
+
+// ParseHit normalises a single BLAST tabular row into a Hit.
+// The strand handling follows ABRicate: a minus subject strand or a reversed
+// query range (blastx on the reverse strand) marks the hit as "-" and swaps
+// the affected coordinates so that start <= end.
+func ParseHit(fields []string) Hit {
+	hit := Hit{}
+	hit.QSeqID = fields[0]
+	hit.QStart, _ = strconv.Atoi(fields[1])
+	hit.QEnd, _ = strconv.Atoi(fields[2])
+	hit.QLen, _ = strconv.Atoi(fields[3])
+	hit.SSeqID = fields[4]
+	hit.SStart, _ = strconv.Atoi(fields[5])
+	hit.SEnd, _ = strconv.Atoi(fields[6])
+	hit.SLen, _ = strconv.Atoi(fields[7])
+	hit.SStrand = fields[8]
+	hit.EValue = fields[9]
+	hit.Bitscore = fields[10]
+	hit.BitScore, _ = strconv.ParseFloat(fields[10], 64)
+	hit.Length, _ = strconv.Atoi(fields[11])
+	hit.PIdent, _ = strconv.ParseFloat(fields[12], 64)
+	hit.Gaps, _ = strconv.Atoi(fields[13])
+	hit.GapOpen, _ = strconv.Atoi(fields[14])
+	hit.STitle = fields[15]
+	hit.QSeq = fields[16]
+
+	hit.Strand = "+"
+	if hit.SStrand == "minus" {
+		hit.SStart, hit.SEnd = hit.SEnd, hit.SStart
+		hit.Strand = "-"
+	} else if hit.QStart > hit.QEnd {
+		hit.QStart, hit.QEnd = hit.QEnd, hit.QStart
+		hit.Strand = "-"
+	}
+	return hit
 }
 
 // parseOutput scans BLAST tabular output from r into a slice of Hit.
@@ -81,34 +119,14 @@ func parseOutput(r io.Reader) ([]Hit, error) {
 	scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
+		if line == "" {
+			continue
+		}
 		fields := strings.Split(line, "\t")
 		if len(fields) != len(BlastFields) {
 			continue
 		}
-
-		hit := Hit{}
-		hit.QSeqID = fields[0]
-		hit.QStart, _ = strconv.Atoi(fields[1])
-		hit.QEnd, _ = strconv.Atoi(fields[2])
-		hit.QLen, _ = strconv.Atoi(fields[3])
-		hit.SSeqID = fields[4]
-		hit.SStart, _ = strconv.Atoi(fields[5])
-		hit.SEnd, _ = strconv.Atoi(fields[6])
-		hit.SLen, _ = strconv.Atoi(fields[7])
-		hit.SStrand = fields[8]
-		hit.EValue, _ = strconv.ParseFloat(fields[9], 64)
-		hit.Length, _ = strconv.Atoi(fields[10])
-		hit.PIdent, _ = strconv.ParseFloat(fields[11], 64)
-		hit.Gaps, _ = strconv.Atoi(fields[12])
-		hit.GapOpen, _ = strconv.Atoi(fields[13])
-		hit.STitle = fields[14]
-
-		// Normalize strand: if minus, swap sstart/send
-		if hit.SStrand == "minus" {
-			hit.SStart, hit.SEnd = hit.SEnd, hit.SStart
-		}
-
-		hits = append(hits, hit)
+		hits = append(hits, ParseHit(fields))
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("error reading BLAST output: %w", err)
@@ -116,7 +134,7 @@ func parseOutput(r io.Reader) ([]Hit, error) {
 	return hits, nil
 }
 
-// Run executes BLAST on the input FASTA file (via stdin) and returns parsed hits.
+// Run executes BLAST on the input FASTA file and returns parsed hits.
 func Run(inputFile string, opts Options) ([]Hit, error) {
 	blastCmd, blastArgs := buildArgs(opts, inputFile)
 	binPath, err := BinaryPath(blastCmd)

@@ -1,5 +1,5 @@
 // Package summary provides summary table generation for Fuse.
-// It combines multiple abricate report files into a presence/absence matrix.
+// It combines multiple Fuse report files into a presence/absence matrix.
 package summary
 
 import (
@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -17,11 +18,18 @@ const Absent = "."
 // FieldSep is the separator between multiple values in a cell.
 const FieldSep = ";"
 
-// Options controls summary table formatting.
+// Options controls summary table formatting and filtering.
 type Options struct {
 	UseIdentity bool // Use %IDENTITY instead of %COVERAGE
+	Count       bool // Use hit counts (0, 1, 2, ...) instead of values
 	NoPath      bool
-	CSV         bool
+	CSV         bool // Output with comma instead of tab
+	MinID       float64
+	MinIDSet    bool
+	MinCov      float64
+	MinCovSet   bool
+	Samples     []string // Extra sample names to include (even with 0 hits), e.g. from --fofn
+	Quiet       bool
 }
 
 // Generate reads multiple report files and produces a summary table.
@@ -36,32 +44,56 @@ func Generate(filenames []string, opts Options, w *bufio.Writer) error {
 		field = "%IDENTITY"
 	}
 
-	// Dutch mode: single file, use #FILE column as key
+	// Dutch mode: single report file, use its #FILE column as the sample key.
 	dutchMode := len(filenames) == 1
 
 	geneSet := make(map[string]bool)
 	data := make(map[string]map[string][]map[string]string)
 	var header []string
 
+	for _, s := range opts.Samples {
+		key := s
+		if opts.NoPath {
+			key = filepath.Base(s)
+		}
+		if data[key] == nil {
+			data[key] = make(map[string][]map[string]string)
+		}
+	}
+
+	seenFile := make(map[string]bool)
 	for _, fname := range filenames {
-		if _, exists := data[fname]; exists {
-			fmt.Fprintf(os.Stderr, "WARNING: Skipping duplicate file: %s\n", fname)
+		if seenFile[fname] {
+			if !opts.Quiet {
+				fmt.Fprintf(os.Stderr, "WARNING: Skipping duplicate file: %s\n", fname)
+			}
 			continue
 		}
+		seenFile[fname] = true
 		if !dutchMode {
-			data[fname] = make(map[string][]map[string]string)
+			if data[fname] == nil {
+				data[fname] = make(map[string][]map[string]string)
+			}
 		}
 
 		f, err := os.Open(fname)
 		if err != nil {
-			return fmt.Errorf("can't open '%s': %w", fname, err)
+			return fmt.Errorf("can't open '%s' to summarize: %w", fname, err)
 		}
 
 		scanner := bufio.NewScanner(f)
 		scanner.Buffer(make([]byte, 0, 64*1024), 10*1024*1024)
+		insep := ""
 		for scanner.Scan() {
 			line := scanner.Text()
-			cols := strings.Split(line, sep)
+			if insep == "" {
+				if strings.Contains(line, "\t") {
+					insep = "\t"
+				} else {
+					insep = ","
+				}
+			}
+			cols := strings.Split(line, insep)
 			if len(cols) == 0 {
 				continue
 			}
@@ -77,17 +109,27 @@ func Generate(filenames []string, opts Options, w *bufio.Writer) error {
 				file = cols[0]
 			}
 			if opts.NoPath {
-				file = filepath.Base(file)
+				cols[0] = filepath.Base(cols[0])
 				if dutchMode {
-					cols[0] = filepath.Base(cols[0])
 					file = cols[0]
 				}
 			}
 
 			row := make(map[string]string)
-			for i, val := range cols {
-				if i < len(header) {
-					row[header[i]] = val
+			for i := 0; i < len(cols) && i < len(header); i++ {
+				row[header[i]] = cols[i]
+			}
+
+			if opts.MinIDSet {
+				v, _ := strconv.ParseFloat(row["%IDENTITY"], 64)
+				if v < opts.MinID {
+					continue
+				}
+			}
+			if opts.MinCovSet {
+				v, _ := strconv.ParseFloat(row["%COVERAGE"], 64)
+				if v < opts.MinCov {
+					continue
 				}
 			}
 
@@ -116,17 +158,26 @@ func Generate(filenames []string, opts Options, w *bufio.Writer) error {
 	outHeader = append(outHeader, genes...)
 	fmt.Fprintln(w, strings.Join(outHeader, sep))
 
-	// Sort file names
-	var fileNames []string
-	for f := range data {
-		fileNames = append(fileNames, f)
+	// Sort sample/file names
+	var names []string
+	for n := range data {
+		names = append(names, n)
 	}
-	slices.Sort(fileNames)
+	slices.Sort(names)
 
-	for _, fname := range fileNames {
+	for _, name := range names {
 		var present []string
 		for _, gene := range genes {
-			if rows, exists := data[fname][gene]; exists {
+			rows, exists := data[name][gene]
+			if opts.Count {
+				if exists {
+					present = append(present, strconv.Itoa(len(rows)))
+				} else {
+					present = append(present, "0")
+				}
+				continue
+			}
+			if exists {
 				var values []string
 				for _, r := range rows {
 					values = append(values, r[field])
@@ -136,14 +187,14 @@ func Generate(filenames []string, opts Options, w *bufio.Writer) error {
 				present = append(present, Absent)
 			}
 		}
-		label := fname
+		label := name
 		if opts.NoPath {
 			label = filepath.Base(label)
 		}
-		numFound := len(data[fname])
-		row := []string{label, fmt.Sprintf("%d", numFound)}
-		row = append(row, present...)
-		fmt.Fprintln(w, strings.Join(row, sep))
+		numFound := len(data[name])
+		out := []string{label, strconv.Itoa(numFound)}
+		out = append(out, present...)
+		fmt.Fprintln(w, strings.Join(out, sep))
 	}
 
 	return nil

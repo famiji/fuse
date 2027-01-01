@@ -5,6 +5,7 @@ package seqio
 import (
 	"bufio"
 	"bytes"
+	"compress/bzip2"
 	"compress/gzip"
 	"fmt"
 	"io"
@@ -13,7 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fmj/fuse/internal/fasta"
+	"github.com/famiji/fuse/internal/fasta"
 )
 
 // AnyToFASTA converts any supported input file to FASTA format.
@@ -85,24 +86,9 @@ func openCompressed(path string) (io.Reader, func(), error) {
 		}
 		return gr, cleanup, nil
 	case ".bz2":
-		// Use bzip2 command since Go stdlib doesn't have bzip2 decompressor
-		// Actually, we can use the bzip2 decompression via exec
-		cmd := exec.Command("bzip2", "-dc", path)
-		stdout, err := cmd.StdoutPipe()
-		if err != nil {
-			f.Close()
-			return nil, nil, err
-		}
-		if err := cmd.Start(); err != nil {
-			f.Close()
-			return nil, nil, err
-		}
-		cleanup := func() {
-			stdout.Close()
-			cmd.Wait()
-			f.Close()
-		}
-		return stdout, cleanup, nil
+		br := bzip2.NewReader(f)
+		cleanup := func() { f.Close() }
+		return br, cleanup, nil
 	default:
 		cleanup := func() { f.Close() }
 		return f, cleanup, nil
