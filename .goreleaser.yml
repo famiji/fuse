@@ -74,7 +74,3 @@ changelog:
     exclude:
       - '^docs:'
       - '^test:'
-
-release:
-  # Reuse the existing v1.0.0 release instead of creating a new tag.
-  mode: keep-existing
