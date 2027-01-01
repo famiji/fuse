@@ -1,6 +1,7 @@
 # Fuse
 
 Fuse screens assembled genomes for antimicrobial resistance (AMR) genes and virulence factors.
+It is a Go reimplementation of [ABRicate](https://github.com/tseemann/abricate) by Torsten Seemann.
 
 It searches contigs against a database of reference sequences with NCBI BLAST+ and writes the
 hits as a simple table (TSV by default; CSV, BED, GFF3, JSON and FASTA are also available).
@@ -205,8 +206,8 @@ fuse --datadir db --outfmt fasta assembly.fa
 
 ## Acknowledgements
 
-The database sequence format and output conventions follow
-[ABRicate](https://github.com/tseemann/abricate) by Torsten Seemann.
+Fuse is a Go reimplementation of [ABRicate](https://github.com/tseemann/abricate) by
+[Torsten Seemann](https://github.com/tseemann), released under the same GPL-2.0 license.
 
 ## License
 
